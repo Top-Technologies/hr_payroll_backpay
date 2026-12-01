@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_hr_payroll_backpay_form" model="ir.ui.view">
+        <field name="name">hr.payroll.backpay.form</field>
+        <field name="model">hr.payroll.backpay</field>
+        <field name="arch" type="xml">
+            <form string="Back Payment">
+                <header>
+                    <button name="action_fetch_retroactive_adjustments" type="object"
+                            string="Fetch Retro"
+                            invisible="state not in ('draft', 'computed')"
+                            class="oe_highlight"/>
+                    <button name="action_compute_incremental_taxes" type="object"
+                            string="Compute Tax"
+                            invisible="state not in ('draft', 'computed')"
+                            class="oe_highlight"/>
+                    <button name="action_generate_payslips" type="object"
+                            string="Generate Payslip"
+                            invisible="state != 'computed'"
+                            class="oe_highlight"
+                            confirm="This will create and validate an off-cycle payslip. Continue?"/>
+                    <button name="action_draft" type="object"
+                            string="Reset to Draft"
+                            invisible="state not in ('computed', 'cancel')"
+                            class="oe_highlight"/>
+                    <button name="action_cancel" type="object"
+                            string="Cancel"
+                            invisible="state in ('done', 'cancel')"
+                            class="oe_highlight"/>
+                    <field name="state" widget="statusbar"
+                           statusbar_visible="draft,computed,done"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_payslips" type="object"
+                                class="oe_stat_button" icon="fa-money"
+                                invisible="not payslip_id">
+                            <field name="payslip_count" widget="statinfo" string="Payslip"/>
+                        </button>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="name" readonly="1"/>
+                            <field name="employee_id" readonly="state in ('done', 'cancel')"/>
+                            <field name="department_id"/>
+                            <field name="job_id"/>
+                            <field name="monthly_salary"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="company_id" groups="base.group_multi_company"
+                                     readonly="state in ('done', 'cancel')"/>
+                            <field name="reason" readonly="state in ('done', 'cancel')"/>
+                        </group>
+                        <group>
+                            <field name="payment_date" readonly="state in ('done', 'cancel')"/>
+                            <field name="reference_date_from" readonly="state in ('done', 'cancel')"/>
+                            <field name="reference_date_to" readonly="state in ('done', 'cancel')"/>
+                            <field name="version_id" readonly="1"/>
+                            <field name="payslip_id" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="gross" string="Gross Payment">
+                            <group>
+                                <group>
+                                    <field name="overtime_amount" readonly="state in ('done', 'cancel')"/>
+                                    <field name="taxable_per_diem" readonly="state in ('done', 'cancel')"/>
+                                    <field name="nontaxable_per_diem" readonly="state in ('done', 'cancel')"/>
+                                    <field name="taxable_allowance" readonly="state in ('done', 'cancel')"/>
+                                    <field name="retro_salary_diff" readonly="state in ('done', 'cancel')"/>
+                                </group>
+                                <group>
+                                    <field name="total_taxable_backpay"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page name="tax" string="Tax Payment">
+                            <group>
+                                <group>
+                                    <field name="base_taxable_gross"/>
+                                    <field name="base_income_tax"/>
+                                    <field name="new_combined_gross"/>
+                                </group>
+                                <group>
+                                    <field name="new_income_tax"/>
+                                    <field name="incremental_tax"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page name="net" string="Net Payment">
+                            <group>
+                                <group>
+                                    <field name="net_backpay"/>
+                                </group>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_hr_payroll_backpay_list" model="ir.ui.view">
+        <field name="name">hr.payroll.backpay.list</field>
+        <field name="model">hr.payroll.backpay</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name" optional="hide"/>
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="job_id"/>
+                <field name="reference_date_from"/>
+                <field name="reference_date_to"/>
+                <field name="payment_date"/>
+                <field name="total_taxable_backpay"/>
+                <field name="incremental_tax"/>
+                <field name="net_backpay"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="company_id" groups="base.group_multi_company" optional="hide"/>
+                <field name="state" widget="badge"
+                         decoration-info="state == 'draft'"
+                         decoration-warning="state == 'computed'"
+                         decoration-success="state == 'done'"
+                         decoration-danger="state == 'cancel'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_hr_payroll_backpay_search" model="ir.ui.view">
+        <field name="name">hr.payroll.backpay.search</field>
+        <field name="model">hr.payroll.backpay</field>
+        <field name="arch" type="xml">
+            <search string="Back Payments">
+                <field name="name"/>
+                <field name="employee_id"/>
+                <field name="department_id"/>
+                <field name="job_id"/>
+                <filter name="filter_draft" string="Draft" domain="[('state', '=', 'draft')]"/>
+                <filter name="filter_computed" string="Computed" domain="[('state', '=', 'computed')]"/>
+                <filter name="filter_done" string="Done" domain="[('state', '=', 'done')]"/>
+                <group>
+                    <filter name="groupby_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                    <filter name="groupby_department" string="Department" context="{'group_by': 'department_id'}"/>
+                    <filter name="groupby_state" string="Status" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_hr_payroll_backpay" model="ir.actions.act_window">
+        <field name="name">Back Payments</field>
+        <field name="res_model">hr.payroll.backpay</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_hr_payroll_backpay_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Create a back payment
+            </p>
+            <p>
+                Select an employee, enter prior-period earnings or fetch retroactive
+                salary differences, then compute incremental tax and generate the payslip.
+            </p>
+        </field>
+    </record>
+
+</odoo>

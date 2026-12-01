@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+
+        <!-- Input types -->
+        <record id="input_type_overtime" model="hr.payslip.input.type">
+            <field name="name">Back Pay Overtime</field>
+            <field name="code">OVERTIME</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="input_type_per_diem_tax" model="hr.payslip.input.type">
+            <field name="name">Back Pay Taxable Per Diem</field>
+            <field name="code">PER_DIEM_TAX</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="input_type_per_diem_nontax" model="hr.payslip.input.type">
+            <field name="name">Back Pay Non-Taxable Per Diem</field>
+            <field name="code">PER_DIEM_NONTAX</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="input_type_allowance" model="hr.payslip.input.type">
+            <field name="name">Back Pay Taxable Allowance</field>
+            <field name="code">ALLOWANCE</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="input_type_retro_salary" model="hr.payslip.input.type">
+            <field name="name">Retroactive Salary Difference</field>
+            <field name="code">RETRO_SALARY</field>
+            <field name="country_id" eval="False"/>
+        </record>
+        <record id="input_type_incremental_tax" model="hr.payslip.input.type">
+            <field name="name">Incremental Income Tax</field>
+            <field name="code">INCREMENTAL_TAX</field>
+            <field name="country_id" eval="False"/>
+        </record>
+
+        <!-- Dedicated structure type (not the employee default → skips work-entry validation) -->
+        <record id="structure_type_backpay" model="hr.payroll.structure.type">
+            <field name="name">Back Payment</field>
+            <field name="country_id" eval="False"/>
+        </record>
+
+        <record id="structure_backpay" model="hr.payroll.structure">
+            <field name="name">Back Payment Structure</field>
+            <field name="code">BACKPAY</field>
+            <field name="type_id" ref="structure_type_backpay"/>
+            <field name="country_id" eval="False"/>
+            <field name="use_worked_day_lines" eval="False"/>
+            <field name="input_line_type_ids" eval="[(6, 0, [
+                ref('input_type_overtime'),
+                ref('input_type_per_diem_tax'),
+                ref('input_type_per_diem_nontax'),
+                ref('input_type_allowance'),
+                ref('input_type_retro_salary'),
+                ref('input_type_incremental_tax'),
+            ])]"/>
+            <field name="rule_ids" eval="[]"/>
+            <field name="note">
+                Off-cycle structure for prior-period earnings and retroactive salary
+                adjustments. Taxable inputs feed GROSS; INCREMENTAL_TAX is deducted
+                from net. Non-taxable per diem is paid without tax.
+            </field>
+        </record>
+
+        <!-- Salary rules -->
+        <record id="rule_backpay_basic" model="hr.salary.rule">
+            <field name="name">Basic Salary</field>
+            <field name="code">BASIC</field>
+            <field name="sequence">1</field>
+            <field name="category_id" ref="hr_payroll.BASIC"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">none</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute">result = 0.0</field>
+        </record>
+
+        <record id="rule_backpay_overtime" model="hr.salary.rule">
+            <field name="name">Overtime (Back Pay)</field>
+            <field name="code">OVERTIME</field>
+            <field name="sequence">10</field>
+            <field name="category_id" ref="hr_payroll.ALW"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">input</field>
+            <field name="condition_other_input_id" ref="input_type_overtime"/>
+            <field name="amount_select">input</field>
+            <field name="amount_other_input_id" ref="input_type_overtime"/>
+        </record>
+
+        <record id="rule_backpay_per_diem_tax" model="hr.salary.rule">
+            <field name="name">Taxable Per Diem (Back Pay)</field>
+            <field name="code">PER_DIEM_TAX</field>
+            <field name="sequence">20</field>
+            <field name="category_id" ref="hr_payroll.ALW"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">input</field>
+            <field name="condition_other_input_id" ref="input_type_per_diem_tax"/>
+            <field name="amount_select">input</field>
+            <field name="amount_other_input_id" ref="input_type_per_diem_tax"/>
+        </record>
+
+        <record id="rule_backpay_allowance" model="hr.salary.rule">
+            <field name="name">Taxable Allowance (Back Pay)</field>
+            <field name="code">ALLOWANCE</field>
+            <field name="sequence">30</field>
+            <field name="category_id" ref="hr_payroll.ALW"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">input</field>
+            <field name="condition_other_input_id" ref="input_type_allowance"/>
+            <field name="amount_select">input</field>
+            <field name="amount_other_input_id" ref="input_type_allowance"/>
+        </record>
+
+        <record id="rule_backpay_retro_salary" model="hr.salary.rule">
+            <field name="name">Retroactive Salary Difference</field>
+            <field name="code">RETRO_SALARY</field>
+            <field name="sequence">40</field>
+            <field name="category_id" ref="hr_payroll.ALW"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">input</field>
+            <field name="condition_other_input_id" ref="input_type_retro_salary"/>
+            <field name="amount_select">input</field>
+            <field name="amount_other_input_id" ref="input_type_retro_salary"/>
+        </record>
+
+        <!-- Non-taxable: custom category so it is excluded from GROSS -->
+        <record id="category_nontax_alw" model="hr.salary.rule.category">
+            <field name="name">Non-Taxable Allowance</field>
+            <field name="code">NONTAX_ALW</field>
+            <field name="country_id" eval="False"/>
+        </record>
+
+        <record id="rule_backpay_per_diem_nontax" model="hr.salary.rule">
+            <field name="name">Non-Taxable Per Diem (Back Pay)</field>
+            <field name="code">PER_DIEM_NONTAX</field>
+            <field name="sequence">50</field>
+            <field name="category_id" ref="category_nontax_alw"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">input</field>
+            <field name="condition_other_input_id" ref="input_type_per_diem_nontax"/>
+            <field name="amount_select">input</field>
+            <field name="amount_other_input_id" ref="input_type_per_diem_nontax"/>
+        </record>
+
+        <record id="rule_backpay_gross" model="hr.salary.rule">
+            <field name="name">Taxable Back Pay Gross</field>
+            <field name="code">GROSS</field>
+            <field name="sequence">100</field>
+            <field name="category_id" ref="hr_payroll.GROSS"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">none</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW']</field>
+            <field name="bold" eval="True"/>
+            <field name="space_above" eval="True"/>
+        </record>
+
+        <record id="rule_backpay_incremental_tax" model="hr.salary.rule">
+            <field name="name">Incremental Income Tax</field>
+            <field name="code">INCREMENTAL_TAX</field>
+            <field name="sequence">150</field>
+            <field name="category_id" ref="hr_payroll.DED"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">input</field>
+            <field name="condition_other_input_id" ref="input_type_incremental_tax"/>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute">result = -inputs['INCREMENTAL_TAX'].amount</field>
+        </record>
+
+        <record id="rule_backpay_net" model="hr.salary.rule">
+            <field name="name">Net Back Payment</field>
+            <field name="code">NET</field>
+            <field name="sequence">200</field>
+            <field name="category_id" ref="hr_payroll.NET"/>
+            <field name="struct_id" ref="structure_backpay"/>
+            <field name="condition_select">none</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW'] + categories['NONTAX_ALW'] + categories['DED']</field>
+            <field name="appears_on_employee_cost_dashboard" eval="True"/>
+            <field name="bold" eval="True"/>
+            <field name="space_above" eval="True"/>
+        </record>
+
+    </data>
+</odoo>
