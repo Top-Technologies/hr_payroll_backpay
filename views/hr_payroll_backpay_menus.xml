@@ -1,20 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Same pattern as Severance: also reachable from HR root -->
-    <menuitem id="menu_hr_payroll_backpay_root"
-              name="Back Payments"
-              parent="hr.menu_hr_root"
-              sequence="25"
-              groups="hr_payroll.group_hr_payroll_user"/>
+    <!-- Drop HR-root menus from earlier versions (child first) -->
+    <delete model="ir.ui.menu" id="menu_hr_payroll_backpay_hr"/>
+    <delete model="ir.ui.menu" id="menu_hr_payroll_backpay_root"/>
 
-    <menuitem id="menu_hr_payroll_backpay_hr"
-              name="Back Payments"
-              parent="menu_hr_payroll_backpay_root"
-              action="action_hr_payroll_backpay"
-              sequence="1"
-              groups="hr_payroll.group_hr_payroll_user"/>
-
-    <!-- Keep under Payroll → Payslips as originally specified -->
     <menuitem id="menu_hr_payroll_backpay"
               name="Back Payments"
               parent="hr_payroll.menu_hr_payroll_payslips"
