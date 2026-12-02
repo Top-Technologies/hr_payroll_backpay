@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'HR Payroll Back Payments',
-    'version': '19.0.1.1.1',
+    'version': '19.0.1.1.2',
     'category': 'Human Resources/Payroll',
     'summary': 'Off-cycle back payments and retroactive salary adjustments with incremental income tax',
     'description': """
