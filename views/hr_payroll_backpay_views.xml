@@ -46,6 +46,12 @@
                             <field name="department_id"/>
                             <field name="job_id"/>
                             <field name="monthly_salary"/>
+                            <field name="daily_wage" readonly="state in ('done', 'cancel')"/>
+                            <field name="worked_days" readonly="state in ('done', 'cancel')"/>
+                            <field name="new_worked_days" readonly="state in ('done', 'cancel')"/>
+                            <field name="worked_days_diff"/>
+                            <field name="worked_days_diff_amount"/>
+                            <field name="tin_number" readonly="state in ('done', 'cancel')"/>
                             <field name="currency_id" invisible="1"/>
                             <field name="company_id" groups="base.group_multi_company"
                                      readonly="state in ('done', 'cancel')"/>
@@ -61,15 +67,35 @@
                     </group>
                     <notebook>
                         <page name="gross" string="Gross Payment">
+                            <group string="Overtime Breakdown">
+                                <field name="overtime_line_ids" nolabel="1" colspan="2"
+                                       readonly="state in ('done', 'cancel')">
+                                    <list editable="bottom">
+                                        <field name="overtime_rate"/>
+                                        <field name="overtime_hours"/>
+                                        <field name="amount" sum="Total Overtime (Birr)"/>
+                                        <field name="currency_id" column_invisible="1"/>
+                                    </list>
+                                </field>
+                            </group>
                             <group>
-                                <group>
+                                <group string="Overtime &amp; Back Pay Inputs">
                                     <field name="overtime_amount" readonly="state in ('done', 'cancel')"/>
                                     <field name="taxable_per_diem" readonly="state in ('done', 'cancel')"/>
                                     <field name="nontaxable_per_diem" readonly="state in ('done', 'cancel')"/>
                                     <field name="taxable_allowance" readonly="state in ('done', 'cancel')"/>
                                     <field name="retro_salary_diff" readonly="state in ('done', 'cancel')"/>
                                 </group>
-                                <group>
+                                <group string="Employee Allowances &amp; Contributions">
+                                    <field name="utility_allowance" readonly="state in ('done', 'cancel')"/>
+                                    <field name="transport_allowance" readonly="state in ('done', 'cancel')"/>
+                                    <field name="per_diem" readonly="state in ('done', 'cancel')"/>
+                                    <field name="per_diem_advance" readonly="state in ('done', 'cancel')"/>
+                                    <field name="provident_fund_8" readonly="state in ('done', 'cancel')"/>
+                                    <field name="provident_fund_12" readonly="state in ('done', 'cancel')"/>
+                                    <field name="pension_7" readonly="state in ('done', 'cancel')"/>
+                                    <field name="pension_11" readonly="state in ('done', 'cancel')"/>
+                                    <field name="gross_salary"/>
                                     <field name="total_taxable_backpay"/>
                                 </group>
                             </group>
@@ -94,6 +120,58 @@
                                 </group>
                             </group>
                         </page>
+                        <page name="comparison" string="Payroll Comparison &amp; Difference">
+                            <group>
+                                <group string="First Payroll (Original Paid)">
+                                    <field name="orig_basic_salary" readonly="state in ('done', 'cancel')"/>
+                                    <field name="orig_daily_wage"/>
+                                    <field name="orig_worked_days" readonly="state in ('done', 'cancel')"/>
+                                    <field name="orig_ot_125_amount"/>
+                                    <field name="orig_ot_150_amount"/>
+                                    <field name="orig_ot_200_amount"/>
+                                    <field name="orig_ot_250_amount"/>
+                                    <field name="orig_overtime_total"/>
+                                    <field name="orig_gross_salary"/>
+                                    <field name="orig_payroll_tax"/>
+                                    <field name="orig_pension_7"/>
+                                    <field name="orig_pension_11"/>
+                                    <field name="orig_net_salary"/>
+                                </group>
+                                <group string="Backpay / Corrected Payroll">
+                                    <field name="monthly_salary" string="Basic Salary"/>
+                                    <field name="daily_wage"/>
+                                    <field name="new_worked_days"/>
+                                    <field name="ot_125_amount"/>
+                                    <field name="ot_150_amount"/>
+                                    <field name="ot_200_amount"/>
+                                    <field name="ot_250_amount"/>
+                                    <field name="overtime_amount" string="Total Overtime"/>
+                                    <field name="comp_new_gross"/>
+                                    <field name="comp_new_tax"/>
+                                    <field name="comp_new_pension_7"/>
+                                    <field name="comp_new_pension_11"/>
+                                    <field name="comp_new_net"/>
+                                </group>
+                            </group>
+                            <group string="Difference (Backpay − First Payroll)">
+                                <group>
+                                    <field name="diff_daily_wage"/>
+                                    <field name="diff_basic_salary"/>
+                                    <field name="diff_ot_125"/>
+                                    <field name="diff_ot_150"/>
+                                    <field name="diff_ot_200"/>
+                                    <field name="diff_ot_250"/>
+                                </group>
+                                <group>
+                                    <field name="diff_overtime_total"/>
+                                    <field name="diff_gross_salary"/>
+                                    <field name="diff_payroll_tax"/>
+                                    <field name="diff_pension_7"/>
+                                    <field name="diff_pension_11"/>
+                                    <field name="diff_net_salary"/>
+                                </group>
+                            </group>
+                        </page>
                     </notebook>
                 </sheet>
                 <chatter/>
@@ -113,6 +191,7 @@
                 <field name="reference_date_from"/>
                 <field name="reference_date_to"/>
                 <field name="payment_date"/>
+                <field name="gross_salary" optional="show"/>
                 <field name="total_taxable_backpay"/>
                 <field name="incremental_tax"/>
                 <field name="net_backpay"/>

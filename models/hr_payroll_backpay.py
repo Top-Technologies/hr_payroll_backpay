@@ -91,11 +91,101 @@ class HrPayrollBackpay(models.Model):
         readonly=True,
     )
     monthly_salary = fields.Monetary(
-        string='Monthly Salary',
+        string='Wage (Basic Salary)',
         compute='_compute_employee_info',
         store=True,
         readonly=True,
         currency_field='currency_id',
+    )
+    daily_wage = fields.Monetary(
+        string='Daily Wage',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+        currency_field='currency_id',
+    )
+    worked_days = fields.Float(
+        string='Worked Days',
+        default=30.0,
+        digits=(16, 2),
+        tracking=True,
+    )
+    new_worked_days = fields.Float(
+        string='New Worked Days',
+        default=30.0,
+        digits=(16, 2),
+        tracking=True,
+    )
+    worked_days_diff = fields.Float(
+        string='Worked Days Difference',
+        compute='_compute_worked_days_diff',
+        store=True,
+        digits=(16, 2),
+    )
+    worked_days_diff_amount = fields.Monetary(
+        string='Worked Days Adjustment',
+        compute='_compute_worked_days_diff',
+        store=True,
+        currency_field='currency_id',
+    )
+    tin_number = fields.Char(
+        string='TIN Number',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+    )
+    # Employee payroll profile fields (synced from hr.version / hr.employee Studio fields)
+    utility_allowance = fields.Monetary(
+        string='Utility Allowance',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+        currency_field='currency_id',
+    )
+    transport_allowance = fields.Monetary(
+        string='Transport Allowance',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+        currency_field='currency_id',
+    )
+    per_diem = fields.Monetary(
+        string='Per-Diem',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+        currency_field='currency_id',
+    )
+    per_diem_advance = fields.Monetary(
+        string='Per-Diem Advance',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+        currency_field='currency_id',
+    )
+    provident_fund_8 = fields.Boolean(
+        string='Provident Fund 8%',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+    )
+    provident_fund_12 = fields.Boolean(
+        string='Provident Fund 12%',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+    )
+    pension_7 = fields.Boolean(
+        string='Pension 7%',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
+    )
+    pension_11 = fields.Boolean(
+        string='Pension 11%',
+        compute='_compute_employee_payroll_profile',
+        store=True,
+        readonly=False,
     )
     company_id = fields.Many2one(
         'res.company',
@@ -144,8 +234,30 @@ class HrPayrollBackpay(models.Model):
         index=True,
     )
 
+    # Overtime lines (multiple % bands & hours per employee)
+    overtime_line_ids = fields.One2many(
+        'hr.payroll.backpay.overtime',
+        'backpay_id',
+        string='Overtime Lines',
+    )
+    ot_125_hours = fields.Float(string='OT 125% Hours', compute='_compute_overtime_amount', store=True)
+    ot_150_hours = fields.Float(string='OT 150% Hours', compute='_compute_overtime_amount', store=True)
+    ot_200_hours = fields.Float(string='OT 200% Hours', compute='_compute_overtime_amount', store=True)
+    ot_250_hours = fields.Float(string='OT 250% Hours', compute='_compute_overtime_amount', store=True)
+    ot_125_amount = fields.Monetary(string='OT 125% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
+    ot_150_amount = fields.Monetary(string='OT 150% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
+    ot_200_amount = fields.Monetary(string='OT 200% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
+    ot_250_amount = fields.Monetary(string='OT 250% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
+
     # Input amounts
-    overtime_amount = fields.Monetary(string='Overtime', currency_field='currency_id', default=0.0)
+    overtime_amount = fields.Monetary(
+        string='Total Overtime (Birr)',
+        compute='_compute_overtime_amount',
+        store=True,
+        readonly=False,
+        currency_field='currency_id',
+        default=0.0,
+    )
     taxable_per_diem = fields.Monetary(string='Taxable Per Diem', currency_field='currency_id', default=0.0)
     nontaxable_per_diem = fields.Monetary(
         string='Non-Taxable Per Diem',
@@ -157,6 +269,12 @@ class HrPayrollBackpay(models.Model):
         string='Retroactive Salary Diff',
         currency_field='currency_id',
         default=0.0,
+    )
+    gross_salary = fields.Monetary(
+        string='Gross Salary',
+        compute='_compute_gross_salary',
+        store=True,
+        currency_field='currency_id',
     )
 
     # Baseline snapshot
@@ -205,6 +323,182 @@ class HrPayrollBackpay(models.Model):
         currency_field='currency_id',
     )
 
+    # First Payroll (Original Paid) for Comparison & Difference page
+    orig_basic_salary = fields.Monetary(string='First Basic Salary', currency_field='currency_id', default=0.0)
+    orig_daily_wage = fields.Monetary(
+        string='First Daily Wage',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_worked_days = fields.Float(string='First Worked Days', default=28.0, digits=(16, 2))
+    orig_ot_125_amount = fields.Monetary(
+        string='First OT 125%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_ot_150_amount = fields.Monetary(
+        string='First OT 150%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_ot_200_amount = fields.Monetary(
+        string='First OT 200%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_ot_250_amount = fields.Monetary(
+        string='First OT 250%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_overtime_total = fields.Monetary(
+        string='First Total Overtime',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_gross_salary = fields.Monetary(
+        string='First Gross Salary',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_payroll_tax = fields.Monetary(
+        string='First Payroll Tax',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_pension_7 = fields.Monetary(
+        string='First Pension 7%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_pension_11 = fields.Monetary(
+        string='First Pension 11%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    orig_net_salary = fields.Monetary(
+        string='First Net Salary Due',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+
+    # New / Corrected Payroll Comparison
+    comp_new_gross = fields.Monetary(
+        string='Backpay Total Gross',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    comp_new_tax = fields.Monetary(
+        string='Backpay Payroll Tax',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    comp_new_pension_7 = fields.Monetary(
+        string='Backpay Pension 7%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    comp_new_pension_11 = fields.Monetary(
+        string='Backpay Pension 11%',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    comp_new_net = fields.Monetary(
+        string='Backpay Net Salary Due',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+
+    # Difference (Backpay - First Payroll)
+    diff_daily_wage = fields.Monetary(
+        string='Daily Wage Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_basic_salary = fields.Monetary(
+        string='Basic Salary Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_ot_125 = fields.Monetary(
+        string='OT 125% Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_ot_150 = fields.Monetary(
+        string='OT 150% Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_ot_200 = fields.Monetary(
+        string='OT 200% Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_ot_250 = fields.Monetary(
+        string='OT 250% Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_overtime_total = fields.Monetary(
+        string='Total Overtime Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_gross_salary = fields.Monetary(
+        string='Gross Salary Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_payroll_tax = fields.Monetary(
+        string='Payroll Tax Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_pension_7 = fields.Monetary(
+        string='Pension 7% Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_pension_11 = fields.Monetary(
+        string='Pension 11% Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+    diff_net_salary = fields.Monetary(
+        string='Net Salary Difference',
+        compute='_compute_comparison_totals',
+        store=True,
+        currency_field='currency_id',
+    )
+
     payslip_id = fields.Many2one(
         'hr.payslip',
         string='Payslip',
@@ -229,7 +523,53 @@ class HrPayrollBackpay(models.Model):
                 rec.version_id = False
                 continue
             date = rec.payment_date or fields.Date.context_today(rec)
-            rec.version_id = employee._get_version(date)
+            rec.version_id = employee._get_version(date) or employee.current_version_id
+
+    @api.model
+    def _read_studio_field(self, version, employee, candidates, default=0.0):
+        """Read a Studio field from hr.version or hr.employee without failing if absent."""
+        for record in (version, employee):
+            if not record:
+                continue
+            for fname in candidates:
+                if fname in record._fields:
+                    val = record[fname]
+                    if val not in (False, None, ''):
+                        return val
+        return default
+
+    @api.model
+    def _read_employee_tin(self, version, employee):
+        """Read TIN number from hr.employee or hr.version (including Studio/custom TIN fields)."""
+        candidates = (
+            'x_studio_tin_number',
+            'x_studio_tin_no',
+            'x_studio_tin',
+            'tin_number',
+            'tin_no',
+            'tin',
+            'x_tin',
+            'x_tin_number',
+            'l10n_et_tin',
+            'vat',
+            'identification_id',
+        )
+        # Prefer employee first for TIN, then version
+        val = self._read_studio_field(employee, version, candidates, '')
+        if val:
+            return str(val)
+        # Fallback: scan any custom/Studio field containing 'tin' on employee or version
+        for record in (employee, version):
+            if not record:
+                continue
+            for fname, field in record._fields.items():
+                if 'tin' in fname.lower() and field.type in ('char', 'integer'):
+                    fval = record[fname]
+                    if fval not in (False, None, ''):
+                        return str(fval)
+        if employee and getattr(employee, 'work_contact_id', False) and employee.work_contact_id.vat:
+            return str(employee.work_contact_id.vat)
+        return ''
 
     @api.depends(
         'employee_id',
@@ -242,11 +582,134 @@ class HrPayrollBackpay(models.Model):
     )
     def _compute_employee_info(self):
         for rec in self:
-            version = rec.version_id
+            version = rec.version_id or rec.employee_id.current_version_id
             employee = rec.employee_id
-            rec.department_id = version.department_id or employee.department_id
-            rec.job_id = version.job_id or employee.job_id
+            rec.department_id = (version.department_id if version else False) or employee.department_id
+            rec.job_id = (version.job_id if version else False) or employee.job_id
             rec.monthly_salary = version._get_contract_wage() if version else 0.0
+
+    @api.depends(
+        'employee_id',
+        'version_id',
+        'version_id.wage',
+    )
+    def _compute_employee_payroll_profile(self):
+        for rec in self:
+            version = rec.version_id or rec.employee_id.current_version_id
+            employee = rec.employee_id
+            wage = version._get_contract_wage() if version else 0.0
+            daily = self._read_studio_field(
+                version, employee, ('x_studio_daily_wage', 'daily_wage'), None
+            )
+            rec.daily_wage = (
+                float_round(daily, precision_rounding=0.01)
+                if daily is not None
+                else float_round(wage / 30.0, precision_rounding=0.01)
+            )
+            rec.tin_number = self._read_employee_tin(version, employee)
+            rec.utility_allowance = self._read_studio_field(
+                version, employee, ('x_studio_utility_allowance',), 0.0
+            )
+            rec.transport_allowance = self._read_studio_field(
+                version, employee, ('x_studio_transport_allowance',), 0.0
+            )
+            rec.per_diem = self._read_studio_field(
+                version, employee, ('x_studio_per_diem', 'x_studio_perdiem'), 0.0
+            )
+            rec.per_diem_advance = self._read_studio_field(
+                version, employee, ('x_studio_per_diem_advance', 'x_studio_perdiem_advance'), 0.0
+            )
+            rec.provident_fund_8 = bool(self._read_studio_field(
+                version, employee, ('x_studio_provident_fund_8', 'x_studio_provident_fund_8_'), False
+            ))
+            rec.provident_fund_12 = bool(self._read_studio_field(
+                version, employee, ('x_studio_provident_fund_12', 'x_studio_provident_fund_12_'), False
+            ))
+            rec.pension_7 = bool(self._read_studio_field(
+                version, employee, ('x_studio_pension_7', 'x_studio_pension_7_'), False
+            ))
+            rec.pension_11 = bool(self._read_studio_field(
+                version, employee, ('x_studio_pension_11', 'x_studio_pension_11_'), False
+            ))
+
+    @api.depends('worked_days', 'new_worked_days', 'daily_wage')
+    def _compute_worked_days_diff(self):
+        for rec in self:
+            diff = float_round((rec.new_worked_days or 0.0) - (rec.worked_days or 0.0), precision_rounding=0.01)
+            rec.worked_days_diff = diff
+            rec.worked_days_diff_amount = float_round(
+                diff * (rec.daily_wage or 0.0),
+                precision_rounding=0.01,
+            )
+
+    @api.depends(
+        'overtime_line_ids.amount',
+        'overtime_line_ids.overtime_rate',
+        'overtime_line_ids.overtime_hours',
+    )
+    def _compute_overtime_amount(self):
+        for rec in self:
+            h125 = h150 = h200 = h250 = 0.0
+            a125 = a150 = a200 = a250 = 0.0
+            for line in rec.overtime_line_ids:
+                rate = line.overtime_rate
+                hrs = line.overtime_hours or 0.0
+                amt = line.amount or 0.0
+                if rate in ('1.25', '125'):
+                    h125 += hrs
+                    a125 += amt
+                elif rate in ('1.50', '150'):
+                    h150 += hrs
+                    a150 += amt
+                elif rate in ('2.00', '200'):
+                    h200 += hrs
+                    a200 += amt
+                elif rate in ('2.50', '250'):
+                    h250 += hrs
+                    a250 += amt
+            rec.ot_125_hours = float_round(h125, precision_rounding=0.01)
+            rec.ot_150_hours = float_round(h150, precision_rounding=0.01)
+            rec.ot_200_hours = float_round(h200, precision_rounding=0.01)
+            rec.ot_250_hours = float_round(h250, precision_rounding=0.01)
+            rec.ot_125_amount = float_round(a125, precision_rounding=0.01)
+            rec.ot_150_amount = float_round(a150, precision_rounding=0.01)
+            rec.ot_200_amount = float_round(a200, precision_rounding=0.01)
+            rec.ot_250_amount = float_round(a250, precision_rounding=0.01)
+            if rec.overtime_line_ids:
+                rec.overtime_amount = float_round(
+                    sum(rec.overtime_line_ids.mapped('amount')),
+                    precision_rounding=0.01,
+                )
+            elif not rec.overtime_amount:
+                rec.overtime_amount = 0.0
+
+    @api.depends(
+        'monthly_salary',
+        'overtime_amount',
+        'utility_allowance',
+        'transport_allowance',
+        'per_diem',
+        'taxable_per_diem',
+        'nontaxable_per_diem',
+        'taxable_allowance',
+        'retro_salary_diff',
+        'worked_days_diff_amount',
+    )
+    def _compute_gross_salary(self):
+        for rec in self:
+            rec.gross_salary = float_round(
+                (rec.monthly_salary or 0.0)
+                + (rec.overtime_amount or 0.0)
+                + (rec.utility_allowance or 0.0)
+                + (rec.transport_allowance or 0.0)
+                + (rec.per_diem or 0.0)
+                + (rec.taxable_per_diem or 0.0)
+                + (rec.nontaxable_per_diem or 0.0)
+                + (rec.taxable_allowance or 0.0)
+                + (rec.retro_salary_diff or 0.0)
+                + (rec.worked_days_diff_amount or 0.0),
+                precision_rounding=0.01,
+            )
 
     @api.depends('payslip_id')
     def _compute_payslip_count(self):
@@ -290,11 +753,146 @@ class HrPayrollBackpay(models.Model):
             rec.incremental_tax = incr
             rec.net_backpay = net
 
-    @api.onchange('employee_id')
+    @api.depends(
+        'monthly_salary',
+        'daily_wage',
+        'new_worked_days',
+        'ot_125_hours',
+        'ot_150_hours',
+        'ot_200_hours',
+        'ot_250_hours',
+        'ot_125_amount',
+        'ot_150_amount',
+        'ot_200_amount',
+        'ot_250_amount',
+        'overtime_amount',
+        'utility_allowance',
+        'transport_allowance',
+        'per_diem',
+        'taxable_per_diem',
+        'nontaxable_per_diem',
+        'taxable_allowance',
+        'pension_7',
+        'pension_11',
+        'orig_basic_salary',
+        'orig_worked_days',
+    )
+    def _compute_comparison_totals(self):
+        for rec in self:
+            new_basic = rec.monthly_salary or 0.0
+            new_days = rec.new_worked_days or 0.0
+            new_prorated = (new_basic / 30.0) * new_days if new_days else 0.0
+            new_allowances = (
+                (rec.utility_allowance or 0.0)
+                + (rec.transport_allowance or 0.0)
+                + (rec.per_diem or 0.0)
+                + (rec.taxable_per_diem or 0.0)
+                + (rec.nontaxable_per_diem or 0.0)
+                + (rec.taxable_allowance or 0.0)
+            )
+            new_gross = float_round(
+                new_prorated + (rec.overtime_amount or 0.0) + new_allowances,
+                precision_rounding=0.01,
+            )
+            new_tax = ethiopian_employment_income_tax(new_gross) if new_gross else 0.0
+            new_p7 = float_round(new_basic * 0.07, precision_rounding=0.01) if rec.pension_7 else 0.0
+            new_p11 = float_round(new_basic * 0.11, precision_rounding=0.01) if rec.pension_11 else 0.0
+            new_net = float_round(new_gross - new_tax - new_p7, precision_rounding=0.01)
+
+            orig_basic = rec.orig_basic_salary or 0.0
+            orig_daily = float_round(orig_basic / 30.0, precision_rounding=0.01)
+            orig_days = rec.orig_worked_days or 0.0
+            orig_prorated = (orig_basic / 30.0) * orig_days if orig_days else 0.0
+            orig_hourly = orig_basic / 240.0
+            o125 = float_round(orig_hourly * 1.25 * (rec.ot_125_hours or 0.0), precision_rounding=0.01)
+            o150 = float_round(orig_hourly * 1.50 * (rec.ot_150_hours or 0.0), precision_rounding=0.01)
+            o200 = float_round(orig_hourly * 2.00 * (rec.ot_200_hours or 0.0), precision_rounding=0.01)
+            o250 = float_round(orig_hourly * 2.50 * (rec.ot_250_hours or 0.0), precision_rounding=0.01)
+            orig_ot_total = float_round(o125 + o150 + o200 + o250, precision_rounding=0.01)
+            orig_gross = float_round(orig_prorated + orig_ot_total, precision_rounding=0.01)
+            orig_tax = ethiopian_employment_income_tax(orig_gross) if orig_gross else 0.0
+            orig_p7 = float_round(orig_basic * 0.07, precision_rounding=0.01) if rec.pension_7 else 0.0
+            orig_p11 = float_round(orig_basic * 0.11, precision_rounding=0.01) if rec.pension_11 else 0.0
+            orig_net = float_round(orig_gross - orig_tax - orig_p7, precision_rounding=0.01)
+
+            rec.orig_daily_wage = orig_daily
+            rec.orig_ot_125_amount = o125
+            rec.orig_ot_150_amount = o150
+            rec.orig_ot_200_amount = o200
+            rec.orig_ot_250_amount = o250
+            rec.orig_overtime_total = orig_ot_total
+            rec.orig_gross_salary = orig_gross
+            rec.orig_payroll_tax = orig_tax
+            rec.orig_pension_7 = orig_p7
+            rec.orig_pension_11 = orig_p11
+            rec.orig_net_salary = orig_net
+
+            rec.comp_new_gross = new_gross
+            rec.comp_new_tax = new_tax
+            rec.comp_new_pension_7 = new_p7
+            rec.comp_new_pension_11 = new_p11
+            rec.comp_new_net = new_net
+
+            rec.diff_daily_wage = float_round((rec.daily_wage or 0.0) - orig_daily, precision_rounding=0.01)
+            rec.diff_basic_salary = float_round(new_basic - orig_basic, precision_rounding=0.01)
+            rec.diff_ot_125 = float_round((rec.ot_125_amount or 0.0) - o125, precision_rounding=0.01)
+            rec.diff_ot_150 = float_round((rec.ot_150_amount or 0.0) - o150, precision_rounding=0.01)
+            rec.diff_ot_200 = float_round((rec.ot_200_amount or 0.0) - o200, precision_rounding=0.01)
+            rec.diff_ot_250 = float_round((rec.ot_250_amount or 0.0) - o250, precision_rounding=0.01)
+            rec.diff_overtime_total = float_round((rec.overtime_amount or 0.0) - orig_ot_total, precision_rounding=0.01)
+            rec.diff_gross_salary = float_round(new_gross - orig_gross, precision_rounding=0.01)
+            rec.diff_payroll_tax = float_round(new_tax - orig_tax, precision_rounding=0.01)
+            rec.diff_pension_7 = float_round(new_p7 - orig_p7, precision_rounding=0.01)
+            rec.diff_pension_11 = float_round(new_p11 - orig_p11, precision_rounding=0.01)
+            rec.diff_net_salary = float_round(new_net - orig_net, precision_rounding=0.01)
+
+    @api.onchange('employee_id', 'reference_date_to')
     def _onchange_employee_id(self):
         if self.employee_id:
             if self.employee_id.company_id:
                 self.company_id = self.employee_id.company_id
+            self._populate_from_last_payslip()
+
+    def _get_last_regular_payslip(self):
+        self.ensure_one()
+        if not self.employee_id:
+            return self.env['hr.payslip']
+        domain = [
+            ('employee_id', '=', self.employee_id.id),
+            ('state', 'in', ('validated', 'paid')),
+            ('backpay_id', '=', False),
+            ('struct_id.code', '!=', 'BACKPAY'),
+        ]
+        if self.company_id:
+            domain.append(('company_id', '=', self.company_id.id))
+        if self.reference_date_to:
+            slip = self.env['hr.payslip'].search(
+                domain + [('date_to', '<=', self.reference_date_to)],
+                order='date_to desc, id desc',
+                limit=1,
+            )
+            if slip:
+                return slip
+        return self.env['hr.payslip'].search(domain, order='date_to desc, id desc', limit=1)
+
+    def _populate_from_last_payslip(self):
+        for rec in self:
+            slip = rec._get_last_regular_payslip()
+            if not slip:
+                continue
+            paid_basic = rec._sum_payslip_line_amount(slip, BASIC_LINE_CODES)
+            if float_is_zero(paid_basic, precision_rounding=0.01) and slip.version_id:
+                paid_basic = slip.version_id._get_contract_wage()
+            rec.orig_basic_salary = float_round(paid_basic, precision_rounding=0.01)
+
+            worked_lines = slip.worked_days_line_ids.filtered(
+                lambda w: not w.work_entry_type_id or w.work_entry_type_id.code != 'OUT'
+            )
+            days = sum(worked_lines.mapped('number_of_days')) if worked_lines else 0.0
+            if not float_is_zero(days, precision_rounding=0.01):
+                days = float_round(days, precision_rounding=0.01)
+                rec.worked_days = days
+                rec.orig_worked_days = days
 
     @api.constrains('reference_date_from', 'reference_date_to')
     def _check_reference_dates(self):
@@ -488,6 +1086,7 @@ class HrPayrollBackpay(models.Model):
                 'reason': rec.reason or '; '.join(notes),
                 'state': 'draft',
             })
+            rec._populate_from_last_payslip()
         return True
 
     def action_compute_incremental_taxes(self):
@@ -620,3 +1219,68 @@ class HrPayrollBackpay(models.Model):
             'view_mode': 'list,form',
             'domain': [('backpay_id', '=', self.id)],
         }
+
+
+class HrPayrollBackpayOvertime(models.Model):
+    _name = 'hr.payroll.backpay.overtime'
+    _description = 'Back Payment Overtime Line'
+    _order = 'id asc'
+
+    backpay_id = fields.Many2one(
+        'hr.payroll.backpay',
+        string='Back Payment',
+        required=True,
+        ondelete='cascade',
+        index=True,
+    )
+    currency_id = fields.Many2one(
+        'res.currency',
+        related='backpay_id.currency_id',
+        store=True,
+        readonly=True,
+    )
+    daily_wage = fields.Monetary(
+        string='Daily Wage',
+        related='backpay_id.daily_wage',
+        store=True,
+        readonly=True,
+        currency_field='currency_id',
+    )
+    overtime_rate = fields.Selection(
+        selection=[
+            ('1.25', '125%'),
+            ('1.50', '150%'),
+            ('2.00', '200%'),
+            ('2.50', '250%'),
+        ],
+        string='Overtime Rate (%)',
+        required=True,
+        default='1.25',
+    )
+    overtime_hours = fields.Float(
+        string='Overtime Hours',
+        required=True,
+        default=0.0,
+        digits=(16, 2),
+    )
+    amount = fields.Monetary(
+        string='Overtime (Birr)',
+        compute='_compute_amount',
+        store=True,
+        currency_field='currency_id',
+    )
+
+    @api.depends('overtime_hours', 'overtime_rate', 'daily_wage')
+    def _compute_amount(self):
+        for line in self:
+            hours = line.overtime_hours or 0.0
+            raw_rate = float(line.overtime_rate) if line.overtime_rate else 0.0
+            multiplier = raw_rate / 100.0 if raw_rate > 10.0 else raw_rate
+            hourly_wage = (line.daily_wage or 0.0) / 8.0
+            line.amount = float_round(hourly_wage * hours * multiplier, precision_rounding=0.01)
+
+    @api.constrains('overtime_hours')
+    def _check_overtime_hours(self):
+        for line in self:
+            if float_compare(line.overtime_hours or 0.0, 0.0, precision_rounding=0.01) < 0:
+                raise ValidationError(_('Overtime Hours cannot be negative.'))
