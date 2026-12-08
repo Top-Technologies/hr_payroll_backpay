@@ -334,33 +334,31 @@ class HrPayrollBackpay(models.Model):
     orig_worked_days = fields.Float(string='First Worked Days', default=28.0, digits=(16, 2))
     orig_ot_125_amount = fields.Monetary(
         string='First OT 125%',
-        compute='_compute_comparison_totals',
-        store=True,
         currency_field='currency_id',
+        default=0.0,
     )
     orig_ot_150_amount = fields.Monetary(
         string='First OT 150%',
-        compute='_compute_comparison_totals',
-        store=True,
         currency_field='currency_id',
+        default=0.0,
     )
     orig_ot_200_amount = fields.Monetary(
         string='First OT 200%',
-        compute='_compute_comparison_totals',
-        store=True,
         currency_field='currency_id',
+        default=0.0,
     )
     orig_ot_250_amount = fields.Monetary(
         string='First OT 250%',
-        compute='_compute_comparison_totals',
-        store=True,
         currency_field='currency_id',
+        default=0.0,
     )
     orig_overtime_total = fields.Monetary(
         string='First Total Overtime',
-        compute='_compute_comparison_totals',
+        compute='_compute_orig_overtime_total',
         store=True,
+        readonly=False,
         currency_field='currency_id',
+        default=0.0,
     )
     orig_gross_salary = fields.Monetary(
         string='First Gross Salary',
@@ -718,24 +716,47 @@ class HrPayrollBackpay(models.Model):
 
     @api.depends(
         'overtime_amount',
+        'orig_overtime_total',
+        'diff_overtime_total',
         'taxable_per_diem',
         'nontaxable_per_diem',
         'taxable_allowance',
         'retro_salary_diff',
+        'worked_days_diff_amount',
+        'monthly_salary',
+        'new_worked_days',
+        'orig_basic_salary',
+        'orig_worked_days',
+        'orig_gross_salary',
+        'orig_payroll_tax',
+        'diff_pension_7',
         'base_taxable_gross',
         'base_income_tax',
     )
     def _compute_amounts(self):
         for rec in self:
+            if rec.orig_basic_salary:
+                new_prorated = ((rec.monthly_salary or 0.0) / 30.0) * (rec.new_worked_days or 0.0)
+                orig_prorated = ((rec.orig_basic_salary or 0.0) / 30.0) * (rec.orig_worked_days or 0.0)
+                salary_days_diff = float_round(
+                    max(0.0, new_prorated - orig_prorated),
+                    precision_rounding=0.01,
+                )
+            else:
+                salary_days_diff = float_round(
+                    (rec.retro_salary_diff or 0.0) + (rec.worked_days_diff_amount or 0.0),
+                    precision_rounding=0.01,
+                )
+            ot_part = rec.diff_overtime_total if rec.orig_overtime_total else (rec.overtime_amount or 0.0)
             taxable = float_round(
-                (rec.overtime_amount or 0.0)
+                ot_part
                 + (rec.taxable_per_diem or 0.0)
                 + (rec.taxable_allowance or 0.0)
-                + (rec.retro_salary_diff or 0.0),
+                + salary_days_diff,
                 precision_rounding=0.01,
             )
-            base_gross = rec.base_taxable_gross or 0.0
-            base_tax = rec.base_income_tax or 0.0
+            base_gross = rec.orig_gross_salary if rec.orig_basic_salary else (rec.base_taxable_gross or 0.0)
+            base_tax = rec.orig_payroll_tax if rec.orig_basic_salary else (rec.base_income_tax or 0.0)
             combined = float_round(base_gross + taxable, precision_rounding=0.01)
             new_tax = ethiopian_employment_income_tax(combined) if taxable or base_gross else 0.0
             if base_tax or base_gross:
@@ -745,7 +766,10 @@ class HrPayrollBackpay(models.Model):
             else:
                 new_tax = ethiopian_employment_income_tax(taxable)
                 incr = new_tax
-            net = float_round(taxable + (rec.nontaxable_per_diem or 0.0) - incr, precision_rounding=0.01)
+            net = float_round(
+                taxable + (rec.nontaxable_per_diem or 0.0) - incr - (rec.diff_pension_7 or 0.0),
+                precision_rounding=0.01,
+            )
 
             rec.total_taxable_backpay = taxable
             rec.new_combined_gross = combined if (base_gross or taxable) else taxable
@@ -754,13 +778,28 @@ class HrPayrollBackpay(models.Model):
             rec.net_backpay = net
 
     @api.depends(
+        'orig_ot_125_amount',
+        'orig_ot_150_amount',
+        'orig_ot_200_amount',
+        'orig_ot_250_amount',
+    )
+    def _compute_orig_overtime_total(self):
+        for rec in self:
+            band_sum = (
+                (rec.orig_ot_125_amount or 0.0)
+                + (rec.orig_ot_150_amount or 0.0)
+                + (rec.orig_ot_200_amount or 0.0)
+                + (rec.orig_ot_250_amount or 0.0)
+            )
+            if band_sum:
+                rec.orig_overtime_total = float_round(band_sum, precision_rounding=0.01)
+            elif not rec.orig_overtime_total:
+                rec.orig_overtime_total = 0.0
+
+    @api.depends(
         'monthly_salary',
         'daily_wage',
         'new_worked_days',
-        'ot_125_hours',
-        'ot_150_hours',
-        'ot_200_hours',
-        'ot_250_hours',
         'ot_125_amount',
         'ot_150_amount',
         'ot_200_amount',
@@ -776,6 +815,11 @@ class HrPayrollBackpay(models.Model):
         'pension_11',
         'orig_basic_salary',
         'orig_worked_days',
+        'orig_ot_125_amount',
+        'orig_ot_150_amount',
+        'orig_ot_200_amount',
+        'orig_ot_250_amount',
+        'orig_overtime_total',
     )
     def _compute_comparison_totals(self):
         for rec in self:
@@ -803,12 +847,11 @@ class HrPayrollBackpay(models.Model):
             orig_daily = float_round(orig_basic / 30.0, precision_rounding=0.01)
             orig_days = rec.orig_worked_days or 0.0
             orig_prorated = (orig_basic / 30.0) * orig_days if orig_days else 0.0
-            orig_hourly = orig_basic / 240.0
-            o125 = float_round(orig_hourly * 1.25 * (rec.ot_125_hours or 0.0), precision_rounding=0.01)
-            o150 = float_round(orig_hourly * 1.50 * (rec.ot_150_hours or 0.0), precision_rounding=0.01)
-            o200 = float_round(orig_hourly * 2.00 * (rec.ot_200_hours or 0.0), precision_rounding=0.01)
-            o250 = float_round(orig_hourly * 2.50 * (rec.ot_250_hours or 0.0), precision_rounding=0.01)
-            orig_ot_total = float_round(o125 + o150 + o200 + o250, precision_rounding=0.01)
+            o125 = rec.orig_ot_125_amount or 0.0
+            o150 = rec.orig_ot_150_amount or 0.0
+            o200 = rec.orig_ot_200_amount or 0.0
+            o250 = rec.orig_ot_250_amount or 0.0
+            orig_ot_total = rec.orig_overtime_total or float_round(o125 + o150 + o200 + o250, precision_rounding=0.01)
             orig_gross = float_round(orig_prorated + orig_ot_total, precision_rounding=0.01)
             orig_tax = ethiopian_employment_income_tax(orig_gross) if orig_gross else 0.0
             orig_p7 = float_round(orig_basic * 0.07, precision_rounding=0.01) if rec.pension_7 else 0.0
@@ -816,11 +859,6 @@ class HrPayrollBackpay(models.Model):
             orig_net = float_round(orig_gross - orig_tax - orig_p7, precision_rounding=0.01)
 
             rec.orig_daily_wage = orig_daily
-            rec.orig_ot_125_amount = o125
-            rec.orig_ot_150_amount = o150
-            rec.orig_ot_200_amount = o200
-            rec.orig_ot_250_amount = o250
-            rec.orig_overtime_total = orig_ot_total
             rec.orig_gross_salary = orig_gross
             rec.orig_payroll_tax = orig_tax
             rec.orig_pension_7 = orig_p7
@@ -893,6 +931,21 @@ class HrPayrollBackpay(models.Model):
                 days = float_round(days, precision_rounding=0.01)
                 rec.worked_days = days
                 rec.orig_worked_days = days
+
+            # Fetch actual overtime paid on the first regular payslip (0.0 if none was paid)
+            ot125 = rec._sum_payslip_line_amount(slip, ('OT125', 'OVERTIME_125'))
+            ot150 = rec._sum_payslip_line_amount(slip, ('OT150', 'OVERTIME_150'))
+            ot200 = rec._sum_payslip_line_amount(slip, ('OT200', 'OVERTIME_200'))
+            ot250 = rec._sum_payslip_line_amount(slip, ('OT250', 'OVERTIME_250'))
+            ot_gen = rec._sum_payslip_line_amount(slip, ('OVERTIME', 'OT'))
+            rec.orig_ot_125_amount = ot125
+            rec.orig_ot_150_amount = ot150
+            rec.orig_ot_200_amount = ot200
+            rec.orig_ot_250_amount = ot250
+            rec.orig_overtime_total = float_round(
+                ot125 + ot150 + ot200 + ot250 + ot_gen,
+                precision_rounding=0.01,
+            )
 
     @api.constrains('reference_date_from', 'reference_date_to')
     def _check_reference_dates(self):
@@ -1270,13 +1323,14 @@ class HrPayrollBackpayOvertime(models.Model):
         currency_field='currency_id',
     )
 
-    @api.depends('overtime_hours', 'overtime_rate', 'daily_wage')
+    @api.depends('overtime_hours', 'overtime_rate', 'daily_wage', 'backpay_id.daily_wage')
     def _compute_amount(self):
         for line in self:
             hours = line.overtime_hours or 0.0
             raw_rate = float(line.overtime_rate) if line.overtime_rate else 0.0
             multiplier = raw_rate / 100.0 if raw_rate > 10.0 else raw_rate
-            hourly_wage = (line.daily_wage or 0.0) / 8.0
+            daily = line.backpay_id.daily_wage or line.daily_wage or 0.0
+            hourly_wage = daily / 8.0
             line.amount = float_round(hourly_wage * hours * multiplier, precision_rounding=0.01)
 
     @api.constrains('overtime_hours')

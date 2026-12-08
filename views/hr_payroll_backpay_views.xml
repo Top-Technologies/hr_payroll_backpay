@@ -121,16 +121,16 @@
                             </group>
                         </page>
                         <page name="comparison" string="Payroll Comparison &amp; Difference">
-                            <group>
+                            <group col="3">
                                 <group string="First Payroll (Original Paid)">
                                     <field name="orig_basic_salary" readonly="state in ('done', 'cancel')"/>
                                     <field name="orig_daily_wage"/>
                                     <field name="orig_worked_days" readonly="state in ('done', 'cancel')"/>
-                                    <field name="orig_ot_125_amount"/>
-                                    <field name="orig_ot_150_amount"/>
-                                    <field name="orig_ot_200_amount"/>
-                                    <field name="orig_ot_250_amount"/>
-                                    <field name="orig_overtime_total"/>
+                                    <field name="orig_ot_125_amount" readonly="state in ('done', 'cancel')"/>
+                                    <field name="orig_ot_150_amount" readonly="state in ('done', 'cancel')"/>
+                                    <field name="orig_ot_200_amount" readonly="state in ('done', 'cancel')"/>
+                                    <field name="orig_ot_250_amount" readonly="state in ('done', 'cancel')"/>
+                                    <field name="orig_overtime_total" readonly="state in ('done', 'cancel')"/>
                                     <field name="orig_gross_salary"/>
                                     <field name="orig_payroll_tax"/>
                                     <field name="orig_pension_7"/>
@@ -152,17 +152,14 @@
                                     <field name="comp_new_pension_11"/>
                                     <field name="comp_new_net"/>
                                 </group>
-                            </group>
-                            <group string="Difference (Backpay − First Payroll)">
-                                <group>
-                                    <field name="diff_daily_wage"/>
+                                <group string="Difference (Backpay − First Payroll)">
                                     <field name="diff_basic_salary"/>
+                                    <field name="diff_daily_wage"/>
+                                    <field name="worked_days_diff"/>
                                     <field name="diff_ot_125"/>
                                     <field name="diff_ot_150"/>
                                     <field name="diff_ot_200"/>
                                     <field name="diff_ot_250"/>
-                                </group>
-                                <group>
                                     <field name="diff_overtime_total"/>
                                     <field name="diff_gross_salary"/>
                                     <field name="diff_payroll_tax"/>
