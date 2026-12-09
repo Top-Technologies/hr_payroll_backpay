@@ -292,6 +292,12 @@ class HrPayrollBackpay(models.Model):
     )
 
     # Computed tax / net
+    backpayment_gross = fields.Monetary(
+        string='Backpayment Gross',
+        compute='_compute_amounts',
+        store=True,
+        currency_field='currency_id',
+    )
     total_taxable_backpay = fields.Monetary(
         string='Taxable Back Pay',
         compute='_compute_amounts',
@@ -500,6 +506,13 @@ class HrPayrollBackpay(models.Model):
     payslip_id = fields.Many2one(
         'hr.payslip',
         string='Payslip',
+        copy=False,
+        readonly=True,
+        check_company=True,
+    )
+    source_payslip_id = fields.Many2one(
+        'hr.payslip',
+        string='Fetched Paid Payslip',
         copy=False,
         readonly=True,
         check_company=True,
@@ -716,17 +729,11 @@ class HrPayrollBackpay(models.Model):
 
     @api.depends(
         'overtime_amount',
-        'orig_overtime_total',
-        'diff_overtime_total',
         'taxable_per_diem',
         'nontaxable_per_diem',
         'taxable_allowance',
         'retro_salary_diff',
         'worked_days_diff_amount',
-        'monthly_salary',
-        'new_worked_days',
-        'orig_basic_salary',
-        'orig_worked_days',
         'orig_gross_salary',
         'orig_payroll_tax',
         'diff_pension_7',
@@ -735,28 +742,24 @@ class HrPayrollBackpay(models.Model):
     )
     def _compute_amounts(self):
         for rec in self:
-            if rec.orig_basic_salary:
-                new_prorated = ((rec.monthly_salary or 0.0) / 30.0) * (rec.new_worked_days or 0.0)
-                orig_prorated = ((rec.orig_basic_salary or 0.0) / 30.0) * (rec.orig_worked_days or 0.0)
-                salary_days_diff = float_round(
-                    max(0.0, new_prorated - orig_prorated),
-                    precision_rounding=0.01,
-                )
-            else:
-                salary_days_diff = float_round(
-                    (rec.retro_salary_diff or 0.0) + (rec.worked_days_diff_amount or 0.0),
-                    precision_rounding=0.01,
-                )
-            ot_part = rec.diff_overtime_total if rec.orig_overtime_total else (rec.overtime_amount or 0.0)
-            taxable = float_round(
-                ot_part
+            inputs_gross = float_round(
+                (rec.overtime_amount or 0.0)
                 + (rec.taxable_per_diem or 0.0)
+                + (rec.nontaxable_per_diem or 0.0)
                 + (rec.taxable_allowance or 0.0)
-                + salary_days_diff,
+                + (rec.retro_salary_diff or 0.0),
                 precision_rounding=0.01,
             )
-            base_gross = rec.orig_gross_salary if rec.orig_basic_salary else (rec.base_taxable_gross or 0.0)
-            base_tax = rec.orig_payroll_tax if rec.orig_basic_salary else (rec.base_income_tax or 0.0)
+            taxable = float_round(
+                (rec.overtime_amount or 0.0)
+                + (rec.taxable_per_diem or 0.0)
+                + (rec.taxable_allowance or 0.0)
+                + (rec.retro_salary_diff or 0.0)
+                + (rec.worked_days_diff_amount or 0.0),
+                precision_rounding=0.01,
+            )
+            base_gross = rec.base_taxable_gross or rec.orig_gross_salary or 0.0
+            base_tax = rec.base_income_tax or rec.orig_payroll_tax or 0.0
             combined = float_round(base_gross + taxable, precision_rounding=0.01)
             new_tax = ethiopian_employment_income_tax(combined) if taxable or base_gross else 0.0
             if base_tax or base_gross:
@@ -771,6 +774,7 @@ class HrPayrollBackpay(models.Model):
                 precision_rounding=0.01,
             )
 
+            rec.backpayment_gross = inputs_gross
             rec.total_taxable_backpay = taxable
             rec.new_combined_gross = combined if (base_gross or taxable) else taxable
             rec.new_income_tax = new_tax
@@ -913,17 +917,18 @@ class HrPayrollBackpay(models.Model):
                 return slip
         return self.env['hr.payslip'].search(domain, order='date_to desc, id desc', limit=1)
 
-    def _populate_from_last_payslip(self):
+    def _populate_from_last_payslip(self, slip=None):
         for rec in self:
-            slip = rec._get_last_regular_payslip()
-            if not slip:
+            target_slip = slip or rec._get_last_regular_payslip()
+            if not target_slip:
                 continue
-            paid_basic = rec._sum_payslip_line_amount(slip, BASIC_LINE_CODES)
-            if float_is_zero(paid_basic, precision_rounding=0.01) and slip.version_id:
-                paid_basic = slip.version_id._get_contract_wage()
+            rec.source_payslip_id = target_slip.id
+            paid_basic = rec._sum_payslip_line_amount(target_slip, BASIC_LINE_CODES)
+            if float_is_zero(paid_basic, precision_rounding=0.01) and target_slip.version_id:
+                paid_basic = target_slip.version_id._get_contract_wage()
             rec.orig_basic_salary = float_round(paid_basic, precision_rounding=0.01)
 
-            worked_lines = slip.worked_days_line_ids.filtered(
+            worked_lines = target_slip.worked_days_line_ids.filtered(
                 lambda w: not w.work_entry_type_id or w.work_entry_type_id.code != 'OUT'
             )
             days = sum(worked_lines.mapped('number_of_days')) if worked_lines else 0.0
@@ -933,11 +938,11 @@ class HrPayrollBackpay(models.Model):
                 rec.orig_worked_days = days
 
             # Fetch actual overtime paid on the first regular payslip (0.0 if none was paid)
-            ot125 = rec._sum_payslip_line_amount(slip, ('OT125', 'OVERTIME_125'))
-            ot150 = rec._sum_payslip_line_amount(slip, ('OT150', 'OVERTIME_150'))
-            ot200 = rec._sum_payslip_line_amount(slip, ('OT200', 'OVERTIME_200'))
-            ot250 = rec._sum_payslip_line_amount(slip, ('OT250', 'OVERTIME_250'))
-            ot_gen = rec._sum_payslip_line_amount(slip, ('OVERTIME', 'OT'))
+            ot125 = rec._sum_payslip_line_amount(target_slip, ('OT125', 'OVERTIME_125'))
+            ot150 = rec._sum_payslip_line_amount(target_slip, ('OT150', 'OVERTIME_150'))
+            ot200 = rec._sum_payslip_line_amount(target_slip, ('OT200', 'OVERTIME_200'))
+            ot250 = rec._sum_payslip_line_amount(target_slip, ('OT250', 'OVERTIME_250'))
+            ot_gen = rec._sum_payslip_line_amount(target_slip, ('OVERTIME', 'OT'))
             rec.orig_ot_125_amount = ot125
             rec.orig_ot_150_amount = ot150
             rec.orig_ot_200_amount = ot200
@@ -946,6 +951,48 @@ class HrPayrollBackpay(models.Model):
                 ot125 + ot150 + ot200 + ot250 + ot_gen,
                 precision_rounding=0.01,
             )
+
+            p7_paid = rec._sum_payslip_line_amount(target_slip, ('PENSION_7',))
+            p11_paid = rec._sum_payslip_line_amount(target_slip, ('PENSION_11',))
+            if not float_is_zero(p7_paid, precision_rounding=0.01):
+                rec.pension_7 = True
+            if not float_is_zero(p11_paid, precision_rounding=0.01):
+                rec.pension_11 = True
+
+            base_gross = rec._sum_payslip_line_amount(target_slip, ('GROSS',))
+            if float_is_zero(base_gross, precision_rounding=0.01):
+                base_gross = rec._sum_payslip_line_amount(target_slip, ('TAXABLE',))
+            if float_is_zero(base_gross, precision_rounding=0.01):
+                base_gross = paid_basic
+            base_tax = rec._sum_payslip_line_amount(target_slip, TAX_LINE_CODES)
+            if float_is_zero(base_tax, precision_rounding=0.01) and base_gross:
+                base_tax = ethiopian_employment_income_tax(base_gross)
+            rec.base_taxable_gross = float_round(base_gross, precision_rounding=0.01)
+            rec.base_income_tax = float_round(base_tax, precision_rounding=0.01)
+
+    def action_fetch_paid_payroll(self):
+        """Strictly fetch and display the paid/validated regular payslip for the selected period."""
+        self._ensure_draft_or_computed()
+        for rec in self:
+            if not rec.employee_id:
+                raise UserError(_('Select an employee first.'))
+            if not rec.reference_date_from or not rec.reference_date_to:
+                raise UserError(_('Set Reference Period From and Reference Period To before fetching paid payroll.'))
+            slips = rec._get_regular_period_payslips().sorted(
+                key=lambda s: (s.date_to or s.date_from, s.id),
+                reverse=True,
+            )
+            if not slips:
+                raise UserError(_(
+                    'No validated or paid regular payslip found for %(employee)s between %(date_from)s and %(date_to)s.',
+                    employee=rec.employee_id.name,
+                    date_from=rec.reference_date_from,
+                    date_to=rec.reference_date_to,
+                ))
+            rec._populate_from_last_payslip(slip=slips[0])
+            rec._compute_comparison_totals()
+            rec._compute_amounts()
+        return True
 
     @api.constrains('reference_date_from', 'reference_date_to')
     def _check_reference_dates(self):
@@ -1061,10 +1108,12 @@ class HrPayrollBackpay(models.Model):
         regular = self._get_regular_period_payslips()
 
         if regular:
-            base_gross = self._sum_payslip_line_amount(regular, GROSS_LINE_CODES)
-            base_tax = self._sum_payslip_line_amount(regular, TAX_LINE_CODES)
+            base_gross = self._sum_payslip_line_amount(regular, ('GROSS',))
+            if float_is_zero(base_gross, precision_rounding=0.01):
+                base_gross = self._sum_payslip_line_amount(regular, ('TAXABLE',))
             if float_is_zero(base_gross, precision_rounding=0.01):
                 base_gross = self._sum_payslip_line_amount(regular, BASIC_LINE_CODES)
+            base_tax = self._sum_payslip_line_amount(regular, TAX_LINE_CODES)
             if float_is_zero(base_tax, precision_rounding=0.01) and base_gross:
                 base_tax = ethiopian_employment_income_tax(base_gross)
         else:
