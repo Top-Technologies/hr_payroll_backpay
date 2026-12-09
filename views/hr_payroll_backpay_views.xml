@@ -7,6 +7,10 @@
         <field name="arch" type="xml">
             <form string="Back Payment">
                 <header>
+                    <button name="action_fetch_paid_payroll" type="object"
+                            string="Fetch Paid Payroll"
+                            invisible="state not in ('draft', 'computed')"
+                            class="oe_highlight"/>
                     <button name="action_fetch_retroactive_adjustments" type="object"
                             string="Fetch Retro"
                             invisible="state not in ('draft', 'computed')"
@@ -63,6 +67,7 @@
                             <field name="reference_date_to" readonly="state in ('done', 'cancel')"/>
                             <field name="version_id" readonly="1"/>
                             <field name="payslip_id" readonly="1"/>
+                            <field name="source_payslip_id" readonly="1"/>
                         </group>
                     </group>
                     <notebook>
@@ -102,12 +107,13 @@
                         </page>
                         <page name="tax" string="Tax Payment">
                             <group>
-                                <group>
+                                <group string="Gross">
                                     <field name="base_taxable_gross"/>
-                                    <field name="base_income_tax"/>
+                                    <field name="backpayment_gross"/>
                                     <field name="new_combined_gross"/>
                                 </group>
-                                <group>
+                                <group string="Tax">
+                                    <field name="base_income_tax"/>
                                     <field name="new_income_tax"/>
                                     <field name="incremental_tax"/>
                                 </group>
