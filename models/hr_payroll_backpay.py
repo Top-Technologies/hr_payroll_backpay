@@ -240,12 +240,12 @@ class HrPayrollBackpay(models.Model):
         'backpay_id',
         string='Overtime Lines',
     )
-    ot_125_hours = fields.Float(string='OT 125% Hours', compute='_compute_overtime_amount', store=True)
-    ot_150_hours = fields.Float(string='OT 150% Hours', compute='_compute_overtime_amount', store=True)
+    ot_125_hours = fields.Float(string='OT 150% Hours', compute='_compute_overtime_amount', store=True)
+    ot_150_hours = fields.Float(string='OT 175% Hours', compute='_compute_overtime_amount', store=True)
     ot_200_hours = fields.Float(string='OT 200% Hours', compute='_compute_overtime_amount', store=True)
     ot_250_hours = fields.Float(string='OT 250% Hours', compute='_compute_overtime_amount', store=True)
-    ot_125_amount = fields.Monetary(string='OT 125% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
-    ot_150_amount = fields.Monetary(string='OT 150% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
+    ot_125_amount = fields.Monetary(string='OT 150% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
+    ot_150_amount = fields.Monetary(string='OT 175% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
     ot_200_amount = fields.Monetary(string='OT 200% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
     ot_250_amount = fields.Monetary(string='OT 250% (Birr)', compute='_compute_overtime_amount', store=True, currency_field='currency_id')
 
@@ -339,12 +339,12 @@ class HrPayrollBackpay(models.Model):
     )
     orig_worked_days = fields.Float(string='First Worked Days', default=28.0, digits=(16, 2))
     orig_ot_125_amount = fields.Monetary(
-        string='First OT 125%',
+        string='First OT 150%',
         currency_field='currency_id',
         default=0.0,
     )
     orig_ot_150_amount = fields.Monetary(
-        string='First OT 150%',
+        string='First OT 175%',
         currency_field='currency_id',
         default=0.0,
     )
@@ -443,13 +443,13 @@ class HrPayrollBackpay(models.Model):
         currency_field='currency_id',
     )
     diff_ot_125 = fields.Monetary(
-        string='OT 125% Difference',
+        string='OT 150% Difference',
         compute='_compute_comparison_totals',
         store=True,
         currency_field='currency_id',
     )
     diff_ot_150 = fields.Monetary(
-        string='OT 150% Difference',
+        string='OT 175% Difference',
         compute='_compute_comparison_totals',
         store=True,
         currency_field='currency_id',
@@ -666,10 +666,10 @@ class HrPayrollBackpay(models.Model):
                 rate = line.overtime_rate
                 hrs = line.overtime_hours or 0.0
                 amt = line.amount or 0.0
-                if rate in ('1.25', '125'):
+                if rate in ('1.50', '150', '1.25', '125'):
                     h125 += hrs
                     a125 += amt
-                elif rate in ('1.50', '150'):
+                elif rate in ('1.75', '175'):
                     h150 += hrs
                     a150 += amt
                 elif rate in ('2.00', '200'):
@@ -938,8 +938,8 @@ class HrPayrollBackpay(models.Model):
                 rec.orig_worked_days = days
 
             # Fetch actual overtime paid on the first regular payslip (0.0 if none was paid)
-            ot125 = rec._sum_payslip_line_amount(target_slip, ('OT125', 'OVERTIME_125'))
-            ot150 = rec._sum_payslip_line_amount(target_slip, ('OT150', 'OVERTIME_150'))
+            ot125 = rec._sum_payslip_line_amount(target_slip, ('OT150', 'OVERTIME_150', 'OT125', 'OVERTIME_125'))
+            ot150 = rec._sum_payslip_line_amount(target_slip, ('OT175', 'OVERTIME_175'))
             ot200 = rec._sum_payslip_line_amount(target_slip, ('OT200', 'OVERTIME_200'))
             ot250 = rec._sum_payslip_line_amount(target_slip, ('OT250', 'OVERTIME_250'))
             ot_gen = rec._sum_payslip_line_amount(target_slip, ('OVERTIME', 'OT'))
@@ -1350,14 +1350,14 @@ class HrPayrollBackpayOvertime(models.Model):
     )
     overtime_rate = fields.Selection(
         selection=[
-            ('1.25', '125%'),
             ('1.50', '150%'),
+            ('1.75', '175%'),
             ('2.00', '200%'),
             ('2.50', '250%'),
         ],
         string='Overtime Rate (%)',
         required=True,
-        default='1.25',
+        default='1.50',
     )
     overtime_hours = fields.Float(
         string='Overtime Hours',
